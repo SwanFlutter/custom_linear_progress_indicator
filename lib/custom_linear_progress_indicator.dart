@@ -4,8 +4,17 @@ import 'package:custom_linear_progress_indicator/src/widget/custom_progress_bar_
 import 'package:material_ui/material_ui.dart';
 
 class CustomLinearProgressIndicator extends StatefulWidget {
-  /// [value]: A double value representing the current progress percentage (0.0 to 1.0).
+  /// Current progress, clamped to the range from zero to [maxValue].
   final double value;
+
+  /// Fills the bar from right to left without mirroring its label.
+  final bool reverse;
+
+  /// Number of decimal places in the default percentage label (0 to 20).
+  final int percentDecimalPlaces;
+
+  /// Whether double tapping replays the progress animation from zero.
+  final bool enableDoubleTapReset;
 
   /// [animationDuration]: An integer controlling the duration of the progress animation in milliseconds.
   final int animationDuration;
@@ -43,17 +52,19 @@ class CustomLinearProgressIndicator extends StatefulWidget {
   /// [showPercent]: A bool value indicating whether to show the percentage text or not.
   final bool showPercent;
 
+  /// Builds the label displayed when [showPercent] is true.
+  ///
+  /// The [value] argument is the current animated progress and [maxValue]
+  /// is the maximum progress. If null, the default percentage is displayed.
+  final String Function(double value, double maxValue)? progressLabelBuilder;
+
   /// [progressAnimationCurve]: A Curve value specifying the curve for the progress animation.
   final Curve progressAnimationCurve;
 
   /// [alignment]: An AlignmentGeometry value specifying the alignment of the progress bar within its container.
   final AlignmentGeometry alignment;
 
-  /// [maxValue]: A double value representing the maximum value for the progress bar.
-  ///
-  /// Defaults 0 to 1.0.
-  ///
-  /// You can set this value to more than 100%.
+  /// Positive, finite progress value corresponding to 100%.
   final double maxValue;
 
   /// [gradientColors]: A List< Color > value specifying the colors for the gradient fill of the progress bar.
@@ -74,11 +85,17 @@ class CustomLinearProgressIndicator extends StatefulWidget {
     this.onProgressChanged,
     this.percentTextStyle,
     this.showPercent = false,
+    this.progressLabelBuilder,
     this.progressAnimationCurve = Curves.easeInOut,
     this.alignment = Alignment.center,
     this.maxValue = 1.0,
     this.gradientColors,
-  });
+    this.reverse = false,
+    this.percentDecimalPlaces = 1,
+    this.enableDoubleTapReset = true,
+  }) : assert(maxValue > 0 && maxValue < double.infinity),
+       assert(animationDuration >= 0),
+       assert(percentDecimalPlaces >= 0 && percentDecimalPlaces <= 20);
 
   @override
   State<CustomLinearProgressIndicator> createState() =>
@@ -88,75 +105,46 @@ class CustomLinearProgressIndicator extends StatefulWidget {
 class _CustomLinearProgressIndicatorState
     extends State<CustomLinearProgressIndicator>
     with SingleTickerProviderStateMixin {
-  late AnimationController _animationController;
-  late Animation<double> _animation;
-  late double _previousValue = 0.0;
+  late final AnimationController _animationController;
 
   @override
   void initState() {
     super.initState();
-    _animationController = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: widget.animationDuration),
-    );
+    _animationController = AnimationController(vsync: this)
+      ..addListener(_handleProgress);
     _updateAnimation();
   }
 
-  void _updateAnimation() {
-    final clampedValue = widget.value.clamp(0.0, widget.maxValue);
-    final normalizedValue = (clampedValue / widget.maxValue).clamp(0.0, 1.0);
-    final normalizedPreviousValue = (_previousValue / widget.maxValue).clamp(
-      0.0,
-      1.0,
+  void _handleProgress() {
+    setState(() {});
+    widget.onProgressChanged?.call(
+      _animationController.value * widget.maxValue,
     );
-
-    _animation =
-        Tween<double>(
-            begin: normalizedPreviousValue,
-            end: normalizedValue,
-          ).animate(
-            CurvedAnimation(
-              parent: _animationController,
-              curve: widget.progressAnimationCurve,
-            ),
-          )
-          ..addListener(() {
-            setState(() {});
-            if (widget.onProgressChanged != null) {
-              widget.onProgressChanged!(clampedValue);
-            }
-          });
-    _animationController.forward(from: 0);
-    _previousValue = clampedValue;
   }
 
-  void _refreshAnimation() {
-    final clampedValue = widget.value.clamp(0.0, widget.maxValue);
-    final normalizedValue = (clampedValue / widget.maxValue).clamp(0.0, 1.0);
-
-    _animation = Tween<double>(begin: 0, end: normalizedValue).animate(
-      CurvedAnimation(
-        parent: _animationController,
-        curve: widget.progressAnimationCurve,
-      ),
+  void _updateAnimation() {
+    final target = widget.value.clamp(0.0, widget.maxValue) / widget.maxValue;
+    _animationController.animateTo(
+      target,
+      duration: Duration(milliseconds: widget.animationDuration),
+      curve: widget.progressAnimationCurve,
     );
-
-    _animationController.forward(from: 0);
-    _previousValue = clampedValue;
   }
 
   @override
   void didUpdateWidget(CustomLinearProgressIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value ||
-        oldWidget.maxValue != widget.maxValue) {
+        oldWidget.maxValue != widget.maxValue ||
+        oldWidget.animationDuration != widget.animationDuration ||
+        oldWidget.progressAnimationCurve != widget.progressAnimationCurve) {
       _updateAnimation();
     }
   }
 
   void _resetAnimation() {
     _animationController.reset();
-    _refreshAnimation();
+    _updateAnimation();
   }
 
   @override
@@ -167,15 +155,19 @@ class _CustomLinearProgressIndicatorState
 
   @override
   Widget build(BuildContext context) {
+    final progress = _animationController.value;
+    final currentValue = progress * widget.maxValue;
+
     return GestureDetector(
-      onDoubleTap: _resetAnimation,
+      onDoubleTap: widget.enableDoubleTapReset ? _resetAnimation : null,
       child: SizedBox(
         height: widget.minHeight,
         child: Stack(
           children: [
             CustomPaint(
               painter: CustomProgressBarPainter(
-                value: _animation.value,
+                value: progress,
+                reverse: widget.reverse,
                 borderRadius: widget.borderRadius,
                 borderColor: widget.borderColor,
                 borderStyle: widget.borderStyle,
@@ -194,7 +186,11 @@ class _CustomLinearProgressIndicatorState
                 child: Align(
                   alignment: widget.alignment,
                   child: Text(
-                    '${(_animation.value * widget.maxValue * 100).toStringAsFixed(1)}%',
+                    widget.progressLabelBuilder?.call(
+                          currentValue,
+                          widget.maxValue,
+                        ) ??
+                        '${(progress * 100).toStringAsFixed(widget.percentDecimalPlaces)}%',
                     style: widget.percentTextStyle,
                   ),
                 ),

@@ -1,8 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CustomProgressBarPainter extends CustomPainter {
   /// [value]: A double value representing the current progress percentage (0.0 to 1.0).
-  double value;
+  final double value;
+
+  /// [reverse]: A boolean value indicating whether the progress bar should be drawn in reverse (right to left).
+  final bool reverse;
 
   /// [borderRadius]: A double value controlling the overall border radius of the progress bar.
   final double borderRadius;
@@ -38,11 +42,22 @@ class CustomProgressBarPainter extends CustomPainter {
     required this.valueColor,
     required this.linearProgressBarBorderRadius,
     this.gradientColors,
+    this.reverse = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Background
+    if (reverse) {
+      canvas.save();
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
+    final drawBorder = borderStyle == BorderStyle.solid && borderWidth > 0;
+    final borderPaint = Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = borderWidth;
+
     final backgroundPaint = Paint()
       ..color = backgroundColor
       ..style = PaintingStyle.fill;
@@ -76,33 +91,32 @@ class CustomProgressBarPainter extends CustomPainter {
         topLeft: Radius.circular(borderRadius),
         bottomLeft: Radius.circular(borderRadius),
         topRight: Radius.circular(
-            value == 1.0 ? borderRadius : linearProgressBarBorderRadius),
+          value == 1.0 ? borderRadius : linearProgressBarBorderRadius,
+        ),
         bottomRight: Radius.circular(
-            value == 1.0 ? borderRadius : linearProgressBarBorderRadius),
+          value == 1.0 ? borderRadius : linearProgressBarBorderRadius,
+        ),
       );
       canvas.drawRRect(progressRect, progressPaint);
 
-      // Border for progress
-      final progressBorderPaint = Paint()
-        ..color = borderColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = borderWidth;
-
-      canvas.drawRRect(progressRect, progressBorderPaint);
+      if (drawBorder) {
+        canvas.drawRRect(progressRect, borderPaint);
+      }
     }
 
-    // Outer Border
-    final borderPaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = borderWidth;
-
-    canvas.drawRRect(backgroundRect, borderPaint);
+    if (drawBorder) {
+      canvas.drawRRect(backgroundRect, borderPaint);
+    }
+    if (reverse) {
+      canvas.restore();
+    }
   }
 
   @override
   bool shouldRepaint(covariant CustomProgressBarPainter oldDelegate) {
     return oldDelegate.value != value ||
+        oldDelegate.reverse != reverse ||
+        !listEquals(oldDelegate.gradientColors, gradientColors) ||
         oldDelegate.borderRadius != borderRadius ||
         oldDelegate.borderColor != borderColor ||
         oldDelegate.borderStyle != borderStyle ||
